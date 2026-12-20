@@ -1,8 +1,8 @@
 name: Publish arrolio-ts to npm
 
-# Trusted publishing (OIDC): requires the owner-side registration on
-# npmjs.com — package arrolio-ts → Settings → Trusted Publishing:
-#   Repository: arrolio/arrolio-ts | Workflow: publish.yml (no environment)
+# Publishing uses the repository's NPM_TOKEN secret because npm trusted
+# publishing requires the package to already exist; once arrolio-ts has a
+# trusted-publisher registration, remove the token env to switch to OIDC.
 #
 # @arrolio/wasm must be published first (arrolio/arrolio-rs wasm-publish.yml);
 # arrolio-ts resolves it from the npm registry as a dependency.
@@ -38,4 +38,4 @@ jobs:
       - name: Publish with provenance
         run: npm publish --access public --provenance
         env:
-          NODE_AUTH_TOKEN: "" # explicit: trusted publishing only, no token
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
