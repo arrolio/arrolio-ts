@@ -11,8 +11,8 @@ Specifications: https://www.arrolio.org/docs/
 ## Setup (Node.js)
 
 ```ts
-import { Pipeline, initArrolioFromFile, layoutJson, renderPdf } from "arrolio-ts";
-import { loadFlavor } from "arrolio-ts/node";
+import { Pipeline, layoutJson, renderPdf } from "arrolio-ts";
+import { initArrolioFromFile, loadFlavor } from "arrolio-ts/node";
 
 // Verify the wasm artifact's SHA-256 before initialising.
 await initArrolioFromFile(
@@ -21,10 +21,9 @@ await initArrolioFromFile(
 );
 
 const flavor = loadFlavor("./flavor", "sample");
-const options = { conformance: "pdfa4", metadata: { title: "Sample" } } as const;
 
-const layout = layoutJson(xml, { flavor, ...options }); // string (PSM layout.json)
-const pdf = renderPdf(xml, { flavor, ...options });     // Uint8Array
+const layout = layoutJson(xml, { flavor, metadata: { title: "Sample" } });
+const pdf = renderPdf(xml, { flavor, conformance: "pdfa4" }); // Uint8Array
 
 const pipeline = new Pipeline({
   flavor,
@@ -66,11 +65,12 @@ and `initArrolioFromFile(wasmPath, expectedSha256?)`.
 Unknown option keys throw a `TypeError`; engine failures throw an
 `ArrolioError`.
 
-Exports: `initArrolio`, `initArrolioFromFile`, `loadFlavor`, `sha256Hex`,
+Exports: `initArrolio`, `sha256Hex`,
 `ArrolioChecksumError`, `ArrolioError`, `Flavor`, `Metadata`,
 `ArrolioOptions`, `PdfConformance`, `Pipeline`, `version`, `layoutJson`,
 `ppsJson`, `diagnosticsJson`, `contentJson`, `renderPdf`, `renderSvgPages`,
 `renderHtml`, `renderEpub`, `validateJson`, `detectDialect`,
-`formatModelLanguage`.
+`formatModelLanguage`; `arrolio-ts/node` exports `loadFlavor` and
+`initArrolioFromFile`.
 
 License: BSD-2-Clause.
