@@ -1,6 +1,6 @@
 {
   "name": "arrolio-ts",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "TypeScript runtime for the Arrolio paged-media engine over @arrolio/wasm — checksum-verified wasm load, layout and rendering",
   "type": "module",
   "main": "dist/index.js",
