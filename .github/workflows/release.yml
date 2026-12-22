@@ -1,7 +1,7 @@
-name: Publish arrolio to npm
+name: Release
 
 # Publishes the single bare-name `arrolio` package (TypeScript wrapper +
-# bundled wasm bindings) to npm. There is no separate @arrolio/wasm
+# bundled wasm bindings) to npm. There is no separate scoped wasm
 # package.
 #
 # Publishing uses the repository's NPM_TOKEN secret because npm trusted
