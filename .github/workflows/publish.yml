@@ -1,11 +1,12 @@
-name: Publish arrolio-ts to npm
+name: Publish arrolio to npm
 
-# Publishing uses the repository's NPM_TOKEN secret because npm trusted
-# publishing requires the package to already exist; once arrolio-ts has a
-# trusted-publisher registration, remove the token env to switch to OIDC.
+# Publishes the single bare-name `arrolio` package (TypeScript wrapper +
+# bundled wasm bindings) to npm. There is no separate @arrolio/wasm
+# package.
 #
-# @arrolio/wasm must be published first (arrolio/arrolio-rs wasm-publish.yml);
-# arrolio-ts resolves it from the npm registry as a dependency.
+# Publishing uses the repository's NPM_TOKEN secret because npm trusted
+# publishing requires the package to already exist; once `arrolio` has a
+# trusted-publisher registration, remove the token env to switch to OIDC.
 
 on:
   workflow_dispatch:
@@ -15,7 +16,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: release-npm-ts
+  group: release-npm-arrolio
   cancel-in-progress: false
 
 jobs:
@@ -24,13 +25,85 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Resolve pinned arrolio-rs revision
+        id: engine
+        run: echo "rev=$(tr -d '[:space:]' < arrolio-rs-version.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout arrolio-rs engine
+        uses: actions/checkout@v4
+        with:
+          repository: arrolio/arrolio-rs
+          ref: ${{ steps.engine.outputs.rev }}
+          path: engine
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      - name: Install Emscripten SDK 3.1.50 (yeptris vendored browser build)
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: 3.1.50
+          actions-cache-folder: emsdk-cache
+
+      - name: Build the Emscripten libc archive
+        run: embuilder build libc
+
+      - name: Fetch the pinned libleptris source
+        run: git clone --depth 1 --branch v1.9.470 https://github.com/leptris/leptris engine/.leptris-engine-wasm
+
+      - name: Install wasm-pack
+        uses: taiki-e/install-action@v2
+        with:
+          tool: wasm-pack
+
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
           node-version: '24'
           registry-url: 'https://registry.npmjs.org'
 
+      - name: Build the Emscripten syscall stubs
+        run: clang --target=wasm32-unknown-unknown -O2 -c engine/.github/wasm-shim/emscripten_stubs.c -o engine/.github/wasm-shim/emscripten_stubs.o
+
+      - name: Enable cdylib for wasm-pack
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("engine/crates/arrolio/Cargo.toml")
+          text = path.read_text()
+          old = '[lib]\nname = "arrolio"\n'
+          new = '[lib]\nname = "arrolio"\ncrate-type = ["rlib", "cdylib"]\n'
+          assert old in text, "engine/crates/arrolio/Cargo.toml [lib] block changed"
+          path.write_text(text.replace(old, new, 1))
+          PY
+
+      - name: Build the wasm bindings
+        working-directory: engine
+        env:
+          LEPTRIS_SRC_PATH: ${{ github.workspace }}/engine/.leptris-engine-wasm
+          CFLAGS_wasm32_unknown_unknown: "-I${{ github.workspace }}/engine/.github/wasm-shim"
+          RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/engine/.github/wasm-shim/emscripten_stubs.o"
+        run: wasm-pack build crates/arrolio --target web --out-dir ../../wasm --release --features wasm
+
+      - name: Stage the bundled wasm artifacts
+        run: |
+          mkdir -p wasm
+          cp engine/wasm/arrolio.js engine/wasm/arrolio_bg.wasm \
+             engine/wasm/arrolio.d.ts engine/wasm/arrolio_bg.wasm.d.ts wasm/
+
       - name: Install and test
+        env:
+          ARROLIO_WASM_BG: ${{ github.workspace }}/wasm/arrolio_bg.wasm
         run: |
           npm install
           npm test

@@ -1,7 +1,7 @@
 {
-  "name": "arrolio-ts",
-  "version": "0.1.1",
-  "description": "TypeScript runtime for the Arrolio paged-media engine over @arrolio/wasm — checksum-verified wasm load, layout and rendering",
+  "name": "arrolio",
+  "version": "0.1.2",
+  "description": "TypeScript and WebAssembly runtime for the Arrolio paged-media engine — checksum-verified wasm load, typed options, layout and rendering",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -14,19 +14,22 @@
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
     },
+    "./wasm": {
+      "types": "./wasm/arrolio.d.ts",
+      "default": "./wasm/arrolio.js"
+    },
+    "./wasm/arrolio_bg.wasm": "./wasm/arrolio_bg.wasm",
     "./package.json": "./package.json"
   },
   "sideEffects": false,
   "files": [
-    "dist/"
+    "dist/",
+    "wasm/"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "npm run build && tsc -p tsconfig.test.json && node --test dist-test/test/*.test.js",
     "prepublishOnly": "npm run build"
-  },
-  "dependencies": {
-    "@arrolio/wasm": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",

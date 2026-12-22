@@ -32,7 +32,7 @@ function wasmPath(): string {
     return resolve(process.env.ARROLIO_WASM_BG);
   }
   const candidates = [
-    resolve(repoRoot, "node_modules/@arrolio/wasm/arrolio_bg.wasm"),
+    resolve(repoRoot, "wasm/arrolio_bg.wasm"),
     resolve(repoRoot, "engine/wasm/arrolio_bg.wasm"),
   ];
   for (const candidate of candidates) {
