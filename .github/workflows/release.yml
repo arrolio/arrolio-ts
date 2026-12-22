@@ -4,9 +4,8 @@ name: Release
 # bundled wasm bindings) to npm. There is no separate scoped wasm
 # package.
 #
-# Publishing uses the repository's NPM_TOKEN secret because npm trusted
-# publishing requires the package to already exist; once `arrolio` has a
-# trusted-publisher registration, remove the token env to switch to OIDC.
+# Publishes via npm trusted publishing (GitHub Actions OIDC); the npmjs.com
+# trusted-publisher entry must point at this repository's release.yml workflow.
 
 on:
   workflow_dispatch:
@@ -110,5 +109,3 @@ jobs:
 
       - name: Publish with provenance
         run: npm publish --access public --provenance
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
