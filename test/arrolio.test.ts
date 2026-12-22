@@ -163,3 +163,8 @@ test("initialises from a wasm file path", async () => {
   await initArrolioFromFile(wasmPath());
   assert.ok(version().length > 0);
 });
+
+test("initialises from the bundled wasm file", async () => {
+  await initArrolioFromFile();
+  assert.ok(version().length > 0);
+});
