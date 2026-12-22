@@ -1,12 +1,13 @@
 /**
- * arrolio-ts — TypeScript runtime for the Arrolio paged-media engine.
+ * arrolio — TypeScript and WebAssembly runtime for the Arrolio paged-media
+ * engine.
  *
- * Wraps `@arrolio/wasm` with a checksum-verified wasm bootstrap, typed
+ * Wraps the bundled wasm bindings with a checksum-verified bootstrap, typed
  * flavor/metadata objects, camelCase options and a reusable {@link Pipeline}.
  * Call {@link initArrolio} once with the wasm bytes (verifying their SHA-256
  * when supplied) before using any engine function.
  */
-import * as wasm from "@arrolio/wasm";
+import * as wasm from "../wasm/arrolio.js";
 
 /** In-memory flavor configuration (LayoutSpec + adapter and flow rules). */
 export interface Flavor {
@@ -92,7 +93,7 @@ let initialized = false;
 function ensureInitialized(): void {
   if (!initialized) {
     throw new ArrolioError(
-      "arrolio-ts: call initArrolio(wasmBytes) before using the engine",
+      "arrolio: call initArrolio(wasmBytes) before using the engine",
     );
   }
 }
@@ -113,14 +114,14 @@ function invoke<T>(call: () => T): T {
 
 function requireString(value: unknown, label: string): string {
   if (typeof value !== "string") {
-    throw new TypeError(`arrolio-ts: ${label} must be a string`);
+    throw new TypeError(`arrolio: ${label} must be a string`);
   }
   return value;
 }
 
 function wireFlavor(flavor: Flavor): Record<string, string> {
   if (typeof flavor !== "object" || flavor === null) {
-    throw new TypeError("arrolio-ts: options.flavor must be a Flavor object");
+    throw new TypeError("arrolio: options.flavor must be a Flavor object");
   }
   return {
     name: flavor.name === undefined
@@ -141,12 +142,12 @@ function wireFlavor(flavor: Flavor): Record<string, string> {
 /** Translates typed camelCase options to the engine's wire JSON. */
 function optionsJson(options: ArrolioOptions): string {
   if (typeof options !== "object" || options === null) {
-    throw new TypeError("arrolio-ts: options must be an ArrolioOptions object");
+    throw new TypeError("arrolio: options must be an ArrolioOptions object");
   }
   const wire: Record<string, unknown> = {};
   for (const key of Object.keys(options)) {
     if (!OPTION_KEYS.has(key)) {
-      throw new TypeError(`arrolio-ts: unknown option '${key}'`);
+      throw new TypeError(`arrolio: unknown option '${key}'`);
     }
   }
   if (options.inputPath !== undefined) {
@@ -154,7 +155,7 @@ function optionsJson(options: ArrolioOptions): string {
   }
   if (options.extraImageDirs !== undefined) {
     if (!Array.isArray(options.extraImageDirs)) {
-      throw new TypeError("arrolio-ts: options.extraImageDirs must be an array");
+      throw new TypeError("arrolio: options.extraImageDirs must be an array");
     }
     wire.extra_image_dirs = options.extraImageDirs.map((directory, index) =>
       requireString(directory, `options.extraImageDirs[${index}]`)
@@ -165,21 +166,21 @@ function optionsJson(options: ArrolioOptions): string {
   }
   if (options.strict !== undefined) {
     if (typeof options.strict !== "boolean") {
-      throw new TypeError("arrolio-ts: options.strict must be a boolean");
+      throw new TypeError("arrolio: options.strict must be a boolean");
     }
     wire.strict = options.strict;
   }
   if (options.maxPasses !== undefined) {
     if (!Number.isInteger(options.maxPasses) || options.maxPasses < 1) {
       throw new TypeError(
-        "arrolio-ts: options.maxPasses must be a positive integer",
+        "arrolio: options.maxPasses must be a positive integer",
       );
     }
     wire.max_passes = options.maxPasses;
   }
   if (options.metadata !== undefined) {
     if (typeof options.metadata !== "object" || options.metadata === null) {
-      throw new TypeError("arrolio-ts: options.metadata must be an object");
+      throw new TypeError("arrolio: options.metadata must be an object");
     }
     wire.metadata = options.metadata;
   }
@@ -191,7 +192,7 @@ function optionsJson(options: ArrolioOptions): string {
   }
   if (options.flavor === undefined) {
     throw new TypeError(
-      "arrolio-ts: options.flavor is required (WebAssembly has no filesystem)",
+      "arrolio: options.flavor is required (WebAssembly has no filesystem)",
     );
   }
   wire.flavor = wireFlavor(options.flavor);

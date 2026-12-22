@@ -1,24 +1,27 @@
-# arrolio-ts
+# arrolio (npm)
 
-TypeScript runtime for the Arrolio paged-media engine
-(https://github.com/arrolio/arrolio-ts) over `@arrolio/wasm`:
-checksum-verified wasm loading, typed `Flavor`/`Metadata`/`ArrolioOptions`
+TypeScript and WebAssembly runtime for the Arrolio paged-media engine
+(https://github.com/arrolio/arrolio-ts): bundled wasm bindings,
+checksum-verified loading, typed `Flavor`/`Metadata`/`ArrolioOptions`
 objects, a reusable `Pipeline`, and layout, diagnostics and
 PDF/SVG/HTML/EPUB rendering.
 
 Specifications: https://www.arrolio.org/docs/
 
+## Install
+
+```sh
+npm install arrolio
+```
+
 ## Setup (Node.js)
 
 ```ts
-import { Pipeline, layoutJson, renderPdf } from "arrolio-ts";
-import { initArrolioFromFile, loadFlavor } from "arrolio-ts/node";
+import { Pipeline, layoutJson, renderPdf } from "arrolio";
+import { initArrolioFromFile, loadFlavor } from "arrolio/node";
 
-// Verify the wasm artifact's SHA-256 before initialising.
-await initArrolioFromFile(
-  "./node_modules/@arrolio/wasm/arrolio_bg.wasm",
-  "<sha256 hex>",
-);
+// Loads the wasm binary bundled with this package (optional SHA-256 check).
+await initArrolioFromFile();
 
 const flavor = loadFlavor("./flavor", "sample");
 
@@ -35,7 +38,7 @@ const svgs = pipeline.renderSvgPages(xml); // string[]
 ## Setup (Browser)
 
 ```ts
-import { initArrolio, layoutJson } from "arrolio-ts";
+import { initArrolio, layoutJson } from "arrolio";
 
 const bytes = await fetch("/arrolio_bg.wasm").then((r) => r.arrayBuffer());
 await initArrolio(bytes, "<sha256 hex>");
@@ -46,8 +49,11 @@ const layout = layoutJson(xml, {
 ```
 
 WebAssembly has no filesystem: the flavor must be passed in memory through
-`options.flavor`. Use `arrolio-ts/node` for `loadFlavor(directory, name?)`
-and `initArrolioFromFile(wasmPath, expectedSha256?)`.
+`options.flavor`. Use `arrolio/node` for `loadFlavor(directory, name?)`,
+`initArrolioFromFile(wasmPath?, expectedSha256?)` and `bundledWasmPath()`.
+
+The raw wasm-pack bindings are available through the `arrolio/wasm` export;
+the bundled binary lives at `arrolio/wasm/arrolio_bg.wasm`.
 
 ## Options
 
@@ -70,7 +76,8 @@ Exports: `initArrolio`, `sha256Hex`,
 `ArrolioOptions`, `PdfConformance`, `Pipeline`, `version`, `layoutJson`,
 `ppsJson`, `diagnosticsJson`, `contentJson`, `renderPdf`, `renderSvgPages`,
 `renderHtml`, `renderEpub`, `validateJson`, `detectDialect`,
-`formatModelLanguage`; `arrolio-ts/node` exports `loadFlavor` and
-`initArrolioFromFile`.
+`formatModelLanguage`; `arrolio/node` exports `loadFlavor`,
+`bundledWasmPath` and `initArrolioFromFile`; `arrolio/wasm` exposes the raw
+wasm-pack bindings.
 
 License: BSD-2-Clause.

@@ -89,13 +89,15 @@ jobs:
           RUSTFLAGS: "-C link-arg=--allow-multiple-definition -C link-arg=${{ github.workspace }}/engine/.github/wasm-shim/emscripten_stubs.o"
         run: wasm-pack build crates/arrolio --target web --out-dir ../../wasm --release --features wasm
 
-      - name: Prepare @arrolio/wasm package
-        run: node engine/.github/scripts/prepare_wasm_package.mjs engine/wasm arrolio engine/tools/wasm-README.md
-
-      - name: Build and test arrolio-ts
-        env:
-          ARROLIO_WASM_BG: ${{ github.workspace }}/engine/wasm/arrolio_bg.wasm
+      - name: Stage the bundled wasm artifacts
         run: |
-          npm pkg set dependencies.@arrolio/wasm="file:engine/wasm"
+          mkdir -p wasm
+          cp engine/wasm/arrolio.js engine/wasm/arrolio_bg.wasm \
+             engine/wasm/arrolio.d.ts engine/wasm/arrolio_bg.wasm.d.ts wasm/
+
+      - name: Build and test arrolio package
+        env:
+          ARROLIO_WASM_BG: ${{ github.workspace }}/wasm/arrolio_bg.wasm
+        run: |
           npm install
           npm test
