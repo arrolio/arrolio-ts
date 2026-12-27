@@ -55,6 +55,45 @@ WebAssembly has no filesystem: the flavor must be passed in memory through
 The raw wasm-pack bindings are available through the `arrolio/wasm` export;
 the bundled binary lives at `arrolio/wasm/arrolio_bg.wasm`.
 
+## Parallel batch (Web Workers / worker threads)
+
+`layoutMany(xmls, options, { workers })` and `renderPdfMany(xmls, options,
+{ workers })` render many documents through the same flavor on a pool of
+workers — one wasm instance per Web Worker in the browser, one per
+`worker_threads` worker in Node — and return the results in input order.
+Each result equals the single-document call; a failing document rejects with
+an `ArrolioBatchError` whose `index` is its position in the input.
+`Pipeline.layoutJsonMany` / `Pipeline.renderPdfMany` do the same with the
+pipeline's options. `workers` defaults to `navigator.hardwareConcurrency`
+(capped at the document count); `workers: 1` runs on the calling thread.
+
+```ts
+import { initArrolio, layoutMany, renderPdfMany } from "arrolio";
+await initArrolio(bytes);
+
+const layouts = await layoutMany(xmls, { flavor }, { workers: 4 });
+const pdfs = await renderPdfMany(xmls, { flavor, conformance: "pdfa4" });
+```
+
+The pool starts the worker module (`arrolio/worker`) through
+`new URL("./worker.js", import.meta.url)`. Bundlers that cannot resolve a
+worker URL inside `node_modules` pass `createWorker`:
+
+```ts
+await renderPdfMany(xmls, { flavor }, {
+  workers: 4,
+  createWorker: () =>
+    new Worker(new URL("arrolio/worker", import.meta.url), { type: "module" }),
+});
+```
+
+`scripts/benchmark_parallel.mjs` measures the scaling (Node, 10-core arm64,
+200 copies of the two-page sample, median of 5): sequential `renderPdf`
+445 docs/s, `renderPdfMany` 577 docs/s at 4 workers and 590 at 8;
+`layoutMany` 754 docs/s at 4 workers — byte-identical on every path. The
+sample document is tiny (about 2 ms of engine work), so the structured-clone
+and scheduling overhead caps the gain; larger documents scale further.
+
 ## Options
 
 | Option          | Type                | Wire name         |
@@ -72,12 +111,14 @@ Unknown option keys throw a `TypeError`; engine failures throw an
 `ArrolioError`.
 
 Exports: `initArrolio`, `sha256Hex`,
-`ArrolioChecksumError`, `ArrolioError`, `Flavor`, `Metadata`,
-`ArrolioOptions`, `PdfConformance`, `Pipeline`, `version`, `layoutJson`,
-`ppsJson`, `diagnosticsJson`, `contentJson`, `renderPdf`, `renderSvgPages`,
-`renderHtml`, `renderEpub`, `validateJson`, `detectDialect`,
+`ArrolioChecksumError`, `ArrolioError`, `ArrolioBatchError`, `Flavor`,
+`Metadata`, `ArrolioOptions`, `ManyOptions`, `WorkerLike`, `PdfConformance`,
+`Pipeline`, `version`, `layoutJson`, `ppsJson`, `diagnosticsJson`,
+`contentJson`, `renderPdf`, `renderSvgPages`, `renderHtml`, `renderEpub`,
+`layoutMany`, `renderPdfMany`, `validateJson`, `detectDialect`,
 `formatModelLanguage`; `arrolio/node` exports `loadFlavor`,
-`bundledWasmPath` and `initArrolioFromFile`; `arrolio/wasm` exposes the raw
-wasm-pack bindings.
+`bundledWasmPath` and `initArrolioFromFile`; `arrolio/worker` is the worker
+entry behind the batch calls; `arrolio/wasm` exposes the raw wasm-pack
+bindings.
 
 License: BSD-2-Clause.

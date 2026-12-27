@@ -9,6 +9,8 @@
  */
 import * as wasm from "../wasm/arrolio.js";
 
+import type { WorkerMethod, WorkerReply } from "./worker.js";
+
 /** In-memory flavor configuration (LayoutSpec + adapter and flow rules). */
 export interface Flavor {
   /** Flavor name used in labels and diagnostics (defaults to `""`). */
@@ -89,6 +91,8 @@ const OPTION_KEYS = new Set([
 ]);
 
 let initialized = false;
+let initializedBytes: Uint8Array | undefined;
+let initializedDigest: string | undefined;
 
 function ensureInitialized(): void {
   if (!initialized) {
@@ -226,6 +230,16 @@ export async function initArrolio(
   }
   type InitInput = Parameters<typeof wasm.initSync>[0];
   wasm.initSync({ module: wasmBytes } as unknown as InitInput);
+  initializedBytes =
+    wasmBytes instanceof ArrayBuffer
+      ? new Uint8Array(wasmBytes.slice(0))
+      : new Uint8Array(
+          wasmBytes.buffer.slice(
+            wasmBytes.byteOffset,
+            wasmBytes.byteOffset + wasmBytes.byteLength,
+          ) as ArrayBuffer,
+        );
+  initializedDigest = expectedSha256;
   initialized = true;
 }
 
@@ -303,8 +317,10 @@ export function renderEpub(
  */
 export class Pipeline {
   private readonly payload: string;
+  private readonly options: ArrolioOptions;
 
   constructor(options: ArrolioOptions) {
+    this.options = options;
     this.payload = optionsJson(options);
   }
 
@@ -339,6 +355,16 @@ export class Pipeline {
   renderEpub(xml: string): Uint8Array {
     return invoke(() => wasm.render_epub(xml, "", this.payload));
   }
+
+  /** {@link layoutMany} over this pipeline's options. */
+  layoutJsonMany(xmls: readonly string[], many: ManyOptions = {}): Promise<string[]> {
+    return layoutMany(xmls, this.options, many);
+  }
+
+  /** {@link renderPdfMany} over this pipeline's options. */
+  renderPdfMany(xmls: readonly string[], many: ManyOptions = {}): Promise<Uint8Array[]> {
+    return renderPdfMany(xmls, this.options, many);
+  }
 }
 
 /** Validates a JSON model document; returns `{schema, schema_version, kind}`. */
@@ -354,4 +380,258 @@ export function detectDialect(input: string): string {
 /** Canonical projection of a model-language document. */
 export function formatModelLanguage(input: string): string {
   return invoke(() => wasm.format_model_language(input));
+}
+
+/** Options of the batch entry points ({@link layoutMany}, {@link renderPdfMany}). */
+export interface ManyOptions {
+  /**
+   * Worker count. Defaults to `navigator.hardwareConcurrency` and is always
+   * capped at the number of documents.
+   */
+  workers?: number;
+  /**
+   * Constructs one worker (browser `Worker` or any object with the same
+   * `postMessage` / `terminate` / `addEventListener` surface). Bundlers that
+   * cannot resolve the default `new URL("./worker.js", import.meta.url)`
+   * inside `node_modules` pass their own factory, e.g.
+   * `() => new Worker(new URL("arrolio/worker", import.meta.url), { type: "module" })`.
+   */
+  createWorker?: () => WorkerLike;
+}
+
+/** The subset of the DOM `Worker` surface the batch fan-out needs. */
+export interface WorkerLike {
+  postMessage(message: unknown): void;
+  terminate(): void;
+  addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  addEventListener(type: "error", listener: (event: { message?: string; error?: unknown }) => void): void;
+}
+
+/** A batch call failed on one document; `index` is its position in the input. */
+export class ArrolioBatchError extends ArrolioError {
+  readonly index: number;
+
+  constructor(index: number, message: string) {
+    super(`document ${index}: ${message}`);
+    this.name = "ArrolioBatchError";
+    this.index = index;
+  }
+}
+
+interface WorkerChannel {
+  post(message: unknown): void;
+  onMessage(handler: (reply: WorkerReply) => void): void;
+  onError(handler: (error: Error) => void): void;
+  terminate(): void;
+}
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+  if (typeof error === "object" && error !== null && "message" in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}
+
+function fromWorkerLike(worker: WorkerLike): WorkerChannel {
+  return {
+    post: (message) => worker.postMessage(message),
+    onMessage: (handler) =>
+      worker.addEventListener("message", (event) => handler(event.data as WorkerReply)),
+    onError: (handler) =>
+      worker.addEventListener("error", (event) => handler(new Error(errorText(event)))),
+    terminate: () => worker.terminate(),
+  };
+}
+
+/** Starts one worker running `arrolio/worker` (browser Worker or Node worker thread). */
+async function spawnWorker(create?: () => WorkerLike): Promise<WorkerChannel> {
+  if (create) {
+    return fromWorkerLike(create());
+  }
+  const url = new URL("./worker.js", import.meta.url);
+  if (typeof Worker === "function") {
+    const worker = new Worker(url, { type: "module" });
+    return fromWorkerLike(worker as unknown as WorkerLike);
+  }
+  const threads = await import("node:worker_threads");
+  const worker = new threads.Worker(url);
+  return {
+    post: (message) => worker.postMessage(message),
+    onMessage: (handler) => worker.on("message", handler),
+    onError: (handler) => worker.on("error", handler),
+    terminate: () => {
+      void worker.terminate();
+    },
+  };
+}
+
+function workerLimit(requested: number | undefined, documents: number): number {
+  const cpus =
+    (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator
+      ?.hardwareConcurrency ?? 4;
+  const count = requested ?? cpus;
+  if (!Number.isInteger(count) || count < 1) {
+    throw new TypeError("arrolio: many.workers must be a positive integer");
+  }
+  return Math.min(count, documents);
+}
+
+/**
+ * Runs `method` over every document on a pool of workers; results come back
+ * in input order. With one worker (or `workers: 1`) the documents run on the
+ * calling thread, so the batch and single-document paths share one engine.
+ */
+async function runMany(
+  method: WorkerMethod,
+  xmls: readonly string[],
+  payload: string,
+  many: ManyOptions = {},
+): Promise<unknown[]> {
+  ensureInitialized();
+  const documents = Array.from(xmls);
+  if (documents.length === 0) {
+    return [];
+  }
+  if (many.workers !== undefined) {
+    workerLimit(many.workers, documents.length);
+  }
+  const workers = workerLimit(many.workers, documents.length);
+  if (workers <= 1) {
+    return documents.map((xml, index) => {
+      try {
+        return callWorkerMethod(method, xml, payload);
+      } catch (error) {
+        throw new ArrolioBatchError(index, errorText(error));
+      }
+    });
+  }
+  const bytes = initializedBytes as Uint8Array;
+
+  const channels: WorkerChannel[] = [];
+  try {
+    for (let index = 0; index < workers; index += 1) {
+      channels.push(await spawnWorker(many.createWorker));
+    }
+    return await new Promise<unknown[]>((resolve, reject) => {
+      const results = new Array<unknown>(documents.length);
+      const free: WorkerChannel[] = [];
+      const active = new Map<WorkerChannel, number>();
+      let next = 0;
+      let done = 0;
+      let failed = false;
+
+      const finish = (): void => {
+        if (!failed && done === documents.length) {
+          resolve(results);
+        }
+      };
+
+      const pump = (): void => {
+        while (!failed && free.length > 0 && next < documents.length) {
+          const channel = free.pop() as WorkerChannel;
+          const index = next;
+          next += 1;
+          active.set(channel, index);
+          channel.post({ type: "job", id: index, method, xml: documents[index], payload } satisfies {
+            type: "job";
+            id: number;
+            method: WorkerMethod;
+            xml: string;
+            payload: string;
+          });
+        }
+      };
+
+      for (const channel of channels) {
+        channel.onError((error) => {
+          failed = true;
+          reject(new ArrolioError(error.message));
+        });
+        channel.onMessage((reply) => {
+          if (reply.type === "ready") {
+            free.push(channel);
+            pump();
+            return;
+          }
+          if (reply.type === "initError") {
+            failed = true;
+            reject(new ArrolioError(reply.message));
+            return;
+          }
+          const index = active.get(channel);
+          if (index === undefined) {
+            return;
+          }
+          active.delete(channel);
+          if (reply.ok) {
+            results[index] = reply.value;
+            done += 1;
+          } else {
+            failed = true;
+            reject(new ArrolioBatchError(index, reply.message));
+          }
+          free.push(channel);
+          pump();
+          finish();
+        });
+        channel.post({ type: "init", wasm: bytes, expectedSha256: initializedDigest });
+      }
+    });
+  } finally {
+    for (const channel of channels) {
+      channel.terminate();
+    }
+  }
+}
+
+function callWorkerMethod(method: WorkerMethod, xml: string, payload: string): unknown {
+  switch (method) {
+    case "layout_json":
+      return wasm.layout_json(xml, "", payload);
+    case "pps_json":
+      return wasm.pps_json(xml, "", payload);
+    case "diagnostics_json":
+      return wasm.diagnostics_json(xml, "", payload);
+    case "content_json":
+      return wasm.content_json(xml, "", payload);
+    case "render_pdf":
+      return wasm.render_pdf(xml, "", payload);
+    case "render_svg_pages":
+      return wasm.render_svg_pages(xml, "", payload);
+    case "render_html":
+      return wasm.render_html(xml, "", payload);
+    case "render_epub":
+      return wasm.render_epub(xml, "", payload);
+  }
+}
+
+/**
+ * Canonical PSM `layout.json` per document, in input order, rendered on a
+ * pool of Web Workers (one wasm instance per worker).
+ *
+ * Each result equals `layoutJson(xml, options)`; a failing document rejects
+ * with {@link ArrolioBatchError} (`index` + message). The first failure in
+ * completion order rejects the call and terminates the pool.
+ */
+export async function layoutMany(
+  xmls: readonly string[],
+  options: ArrolioOptions,
+  many: ManyOptions = {},
+): Promise<string[]> {
+  return (await runMany("layout_json", xmls, optionsJson(options), many)) as string[];
+}
+
+/**
+ * Multi-page PDF bytes per document, in input order, rendered on a pool of
+ * Web Workers (one wasm instance per worker); see {@link layoutMany}.
+ */
+export async function renderPdfMany(
+  xmls: readonly string[],
+  options: ArrolioOptions,
+  many: ManyOptions = {},
+): Promise<Uint8Array[]> {
+  return (await runMany("render_pdf", xmls, optionsJson(options), many)) as Uint8Array[];
 }

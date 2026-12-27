@@ -1,6 +1,6 @@
 {
   "name": "arrolio",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "TypeScript and WebAssembly runtime for the Arrolio paged-media engine — checksum-verified wasm load, typed options, layout and rendering",
   "type": "module",
   "main": "dist/index.js",
@@ -13,6 +13,10 @@
     "./node": {
       "types": "./dist/node.d.ts",
       "default": "./dist/node.js"
+    },
+    "./worker": {
+      "types": "./dist/worker.d.ts",
+      "default": "./dist/worker.js"
     },
     "./wasm": {
       "types": "./wasm/arrolio.d.ts",
