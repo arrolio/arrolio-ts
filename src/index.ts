@@ -405,6 +405,8 @@ export interface WorkerLike {
   terminate(): void;
   addEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
   addEventListener(type: "error", listener: (event: { message?: string; error?: unknown }) => void): void;
+  removeEventListener(type: "message", listener: (event: { data: unknown }) => void): void;
+  removeEventListener(type: "error", listener: (event: { message?: string; error?: unknown }) => void): void;
 }
 
 /** A batch call failed on one document; `index` is its position in the input. */
@@ -420,8 +422,9 @@ export class ArrolioBatchError extends ArrolioError {
 
 interface WorkerChannel {
   post(message: unknown): void;
-  onMessage(handler: (reply: WorkerReply) => void): void;
-  onError(handler: (error: Error) => void): void;
+  /** Registers a handler; returns an unsubscribe function. */
+  onMessage(handler: (reply: WorkerReply) => void): () => void;
+  onError(handler: (error: Error) => void): () => void;
   terminate(): void;
 }
 
@@ -438,10 +441,17 @@ function errorText(error: unknown): string {
 function fromWorkerLike(worker: WorkerLike): WorkerChannel {
   return {
     post: (message) => worker.postMessage(message),
-    onMessage: (handler) =>
-      worker.addEventListener("message", (event) => handler(event.data as WorkerReply)),
-    onError: (handler) =>
-      worker.addEventListener("error", (event) => handler(new Error(errorText(event)))),
+    onMessage: (handler) => {
+      const listener = (event: { data: unknown }): void => handler(event.data as WorkerReply);
+      worker.addEventListener("message", listener);
+      return () => worker.removeEventListener("message", listener);
+    },
+    onError: (handler) => {
+      const listener = (event: { message?: string; error?: unknown }): void =>
+        handler(new Error(errorText(event)));
+      worker.addEventListener("error", listener);
+      return () => worker.removeEventListener("error", listener);
+    },
     terminate: () => worker.terminate(),
   };
 }
@@ -460,12 +470,60 @@ async function spawnWorker(create?: () => WorkerLike): Promise<WorkerChannel> {
   const worker = new threads.Worker(url);
   return {
     post: (message) => worker.postMessage(message),
-    onMessage: (handler) => worker.on("message", handler),
-    onError: (handler) => worker.on("error", handler),
+    onMessage: (handler) => {
+      worker.on("message", handler);
+      return () => worker.off("message", handler);
+    },
+    onError: (handler) => {
+      worker.on("error", handler);
+      return () => worker.off("error", handler);
+    },
     terminate: () => {
       void worker.terminate();
     },
   };
+}
+
+// Idle workers stay alive between batch calls: spawning a worker (script
+// load + wasm instantiation) dominates the cost of a small batch, so a
+// second fan-out reuses the pool instead of paying it again. Workers that
+// stay idle past the TTL are terminated.
+const IDLE_WORKER_TTL_MS = 10_000;
+let idleWorkers: WorkerChannel[] = [];
+let idleReaper: ReturnType<typeof setTimeout> | undefined;
+
+async function acquireWorker(create?: () => WorkerLike): Promise<WorkerChannel> {
+  const pooled = idleWorkers.pop();
+  return pooled ?? spawnWorker(create);
+}
+
+function releaseWorkers(channels: WorkerChannel[]): void {
+  idleWorkers.push(...channels);
+  if (idleReaper !== undefined) {
+    clearTimeout(idleReaper);
+  }
+  idleReaper = setTimeout(() => disposeWorkers(), IDLE_WORKER_TTL_MS);
+  const unref = (idleReaper as { unref?: () => void }).unref;
+  if (typeof unref === "function") {
+    unref.call(idleReaper);
+  }
+}
+
+/** Terminates the idle pooled workers (they also expire after 10 s idle). */
+export function disposeWorkers(): void {
+  if (idleReaper !== undefined) {
+    clearTimeout(idleReaper);
+    idleReaper = undefined;
+  }
+  for (const channel of idleWorkers) {
+    channel.terminate();
+  }
+  idleWorkers = [];
+}
+
+/** The number of workers currently held in the idle pool. */
+export function pooledWorkers(): number {
+  return idleWorkers.length;
 }
 
 function workerLimit(requested: number | undefined, documents: number): number {
@@ -511,11 +569,13 @@ async function runMany(
   const bytes = initializedBytes as Uint8Array;
 
   const channels: WorkerChannel[] = [];
+  const unsubscribe: Array<() => void> = [];
+  let succeeded = false;
   try {
     for (let index = 0; index < workers; index += 1) {
-      channels.push(await spawnWorker(many.createWorker));
+      channels.push(await acquireWorker(many.createWorker));
     }
-    return await new Promise<unknown[]>((resolve, reject) => {
+    const results = await new Promise<unknown[]>((resolve, reject) => {
       const results = new Array<unknown>(documents.length);
       const free: WorkerChannel[] = [];
       const active = new Map<WorkerChannel, number>();
@@ -546,11 +606,11 @@ async function runMany(
       };
 
       for (const channel of channels) {
-        channel.onError((error) => {
+        unsubscribe.push(channel.onError((error) => {
           failed = true;
           reject(new ArrolioError(error.message));
-        });
-        channel.onMessage((reply) => {
+        }));
+        unsubscribe.push(channel.onMessage((reply) => {
           if (reply.type === "ready") {
             free.push(channel);
             pump();
@@ -576,13 +636,22 @@ async function runMany(
           free.push(channel);
           pump();
           finish();
-        });
+        }));
         channel.post({ type: "init", wasm: bytes, expectedSha256: initializedDigest });
       }
     });
+    succeeded = true;
+    return results;
   } finally {
-    for (const channel of channels) {
-      channel.terminate();
+    for (const off of unsubscribe) {
+      off();
+    }
+    if (succeeded) {
+      releaseWorkers(channels);
+    } else {
+      for (const channel of channels) {
+        channel.terminate();
+      }
     }
   }
 }

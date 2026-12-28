@@ -87,6 +87,10 @@ await renderPdfMany(xmls, { flavor }, {
 });
 ```
 
+Idle workers stay pooled between batch calls (10 s TTL) so a second fan-out
+reuses them instead of paying worker + wasm startup again;
+`disposeWorkers()` terminates the pool and `pooledWorkers()` reports its size.
+
 `scripts/benchmark_parallel.mjs` measures the scaling (Node, 10-core arm64,
 200 copies of the two-page sample, median of 5): sequential `renderPdf`
 445 docs/s, `renderPdfMany` 577 docs/s at 4 workers and 590 at 8;
