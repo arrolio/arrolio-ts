@@ -570,6 +570,12 @@ async function runMany(
 
   const channels: WorkerChannel[] = [];
   const unsubscribe: Array<() => void> = [];
+  // Workers whose init handshake completed during THIS call. A freshly
+  // spawned worker may still be loading its module when the batch finishes
+  // on the other workers; its late "ready" reply must not leak into the
+  // next batch (a second "ready" would hand one channel two jobs), so such
+  // unconfirmed workers are terminated instead of pooled.
+  const ready = new Set<WorkerChannel>();
   let succeeded = false;
   try {
     for (let index = 0; index < workers; index += 1) {
@@ -612,8 +618,11 @@ async function runMany(
         }));
         unsubscribe.push(channel.onMessage((reply) => {
           if (reply.type === "ready") {
-            free.push(channel);
-            pump();
+            if (!active.has(channel) && !free.includes(channel)) {
+              ready.add(channel);
+              free.push(channel);
+              pump();
+            }
             return;
           }
           if (reply.type === "initError") {
@@ -647,7 +656,13 @@ async function runMany(
       off();
     }
     if (succeeded) {
-      releaseWorkers(channels);
+      const warm = channels.filter((channel) => ready.has(channel));
+      for (const channel of channels) {
+        if (!ready.has(channel)) {
+          channel.terminate();
+        }
+      }
+      releaseWorkers(warm);
     } else {
       for (const channel of channels) {
         channel.terminate();
