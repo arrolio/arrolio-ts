@@ -309,6 +309,38 @@ export function renderEpub(
   return invoke(() => wasm.render_epub(xml, "", payload));
 }
 
+/** Reflowable HTML5 document (Content + CSS projection, no page geometry). */
+export function renderHtmlReflowable(
+  xml: string,
+  options: ArrolioOptions,
+): string {
+  const payload = optionsJson(options);
+  return invoke(() => wasm.render_html_reflowable(xml, "", payload));
+}
+
+/** Reflowable EPUB 3 bytes (Content + CSS projection, no page geometry). */
+export function renderEpubReflowable(
+  xml: string,
+  options: ArrolioOptions,
+): Uint8Array {
+  const payload = optionsJson(options);
+  return invoke(() => wasm.render_epub_reflowable(xml, "", payload));
+}
+
+/** Web Publication manifest JSON for the streamed publication. */
+export function renderWebpub(xml: string, options: ArrolioOptions): string {
+  const payload = optionsJson(options);
+  return invoke(() => wasm.render_webpub(xml, "", payload));
+}
+
+/**
+ * Compiles a CSS Paged Media stylesheet into the JSON document
+ * `{ layout_spec, diagnostics }` (standalone: no flavor or options).
+ */
+export function compileCss(css: string): string {
+  return invoke(() => wasm.compile_css(css));
+}
+
 /**
  * A flavor and options bundle reused across documents.
  *
@@ -354,6 +386,18 @@ export class Pipeline {
 
   renderEpub(xml: string): Uint8Array {
     return invoke(() => wasm.render_epub(xml, "", this.payload));
+  }
+
+  renderHtmlReflowable(xml: string): string {
+    return invoke(() => wasm.render_html_reflowable(xml, "", this.payload));
+  }
+
+  renderEpubReflowable(xml: string): Uint8Array {
+    return invoke(() => wasm.render_epub_reflowable(xml, "", this.payload));
+  }
+
+  renderWebpub(xml: string): string {
+    return invoke(() => wasm.render_webpub(xml, "", this.payload));
   }
 
   /** {@link layoutMany} over this pipeline's options. */
