@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 
 import {
   ArrolioBatchError,
   Pipeline,
+  disposeWorkers,
   initArrolio,
   layoutJson,
   layoutMany,
+  pooledWorkers,
   renderPdf,
   renderPdfMany,
   sha256Hex,
@@ -80,3 +82,20 @@ test("batch errors carry the failing document's index", async () => {
     TypeError,
   );
 });
+
+after(() => disposeWorkers())
+
+test("idle workers are pooled across batch calls and disposed on demand", async () => {
+  disposeWorkers()
+  const { xml, options } = await sample()
+  const xmls = Array.from({ length: 4 }, () => xml)
+  const first = await renderPdfMany(xmls, options, { workers: 2 })
+  assert.equal(pooledWorkers(), 2)
+  const second = await renderPdfMany(xmls, options, { workers: 2 })
+  assert.deepEqual(second, first)
+  assert.equal(pooledWorkers(), 2)
+  disposeWorkers()
+  assert.equal(pooledWorkers(), 0)
+  assert.deepEqual(await renderPdfMany(xmls, options, { workers: 1 }), first)
+  disposeWorkers()
+})
