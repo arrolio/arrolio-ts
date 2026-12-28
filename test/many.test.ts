@@ -99,3 +99,19 @@ test("idle workers are pooled across batch calls and disposed on demand", async 
   assert.deepEqual(await renderPdfMany(xmls, options, { workers: 1 }), first)
   disposeWorkers()
 })
+
+test("workers still initializing at batch end are not pooled into the next batch", async () => {
+  disposeWorkers();
+  const { xml, options } = await sample();
+  const xmls = Array.from({ length: 6 }, () => xml);
+  // A small batch pools 4 workers; a wider one reuses them and spawns 2
+  // fresh workers, which may still be loading when the batch completes.
+  await layoutMany(xmls, options, { workers: 4 });
+  const layouts = await layoutMany(xmls, options, { workers: 6 });
+  assert.equal(layouts.length, 6);
+  // Reusing a pooled worker that was still initializing used to deliver a
+  // late "ready" to this batch, give one channel two jobs and hang it.
+  const pdfs = await renderPdfMany(xmls, options, { workers: 4 });
+  assert.equal(pdfs.length, 6);
+  disposeWorkers();
+});
