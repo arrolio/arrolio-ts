@@ -87,7 +87,9 @@ export function extractManifest(pdf: Uint8Array | ArrayBuffer): ProvenanceManife
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = await globalThis.crypto.subtle.digest("SHA-256", bytes);
+  const input = new Uint8Array(bytes.byteLength);
+  input.set(bytes);
+  const digest = await globalThis.crypto.subtle.digest("SHA-256", input);
   return Array.from(new Uint8Array(digest), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
@@ -98,7 +100,7 @@ async function verifySignature(
   signature: ProvenanceSignature,
 ): Promise<boolean> {
   try {
-    const nodeCrypto = (await import("node:crypto")) as {
+    const nodeCrypto = (await import("node:crypto")) as unknown as {
       X509Certificate: new (pem: string) => {
         publicKey: {
           verify: (
