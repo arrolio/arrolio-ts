@@ -41,6 +41,30 @@ export type PdfConformance =
   | "wtpdf1r"
   | "wtpdf1a";
 
+/** Supported PDF conformance profile identifiers. */
+export const CONFORMANCE_PROFILES: readonly PdfConformance[] = [
+  "pdfa4",
+  "pdfa4f",
+  "pdfa4e",
+  "pdfua2",
+  "wtpdf1r",
+  "wtpdf1a",
+];
+
+/** Typed engine diagnostic. */
+export interface Diagnostic {
+  code: string;
+  severity?: string;
+  message?: string;
+  source?: Record<string, unknown>;
+}
+
+/** Parses a `diagnosticsJson` artifact into typed diagnostics. */
+export function parseDiagnostics(json: string): Diagnostic[] {
+  const document = JSON.parse(json) as { diagnostics?: Diagnostic[] };
+  return Array.isArray(document.diagnostics) ? document.diagnostics : [];
+}
+
 /** Typed options accepted by every engine entry point and {@link Pipeline}. */
 export interface ArrolioOptions {
   /** Source document path used for image resolution. */
@@ -763,3 +787,5 @@ export async function renderPdfMany(
 ): Promise<Uint8Array[]> {
   return (await runMany("render_pdf", xmls, optionsJson(options), many)) as Uint8Array[];
 }
+
+export * from "./provenance.js";
