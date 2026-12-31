@@ -55,7 +55,10 @@ function fakePdf(value: Record<string, unknown>): Uint8Array {
   );
 }
 
-test("typed conformance profiles and diagnostics are exported", () => {
+test("typed conformance profiles and diagnostics are exported", async () => {
+  if (existsSync(wasmPath)) {
+    await initArrolio(readFileSync(wasmPath));
+  }
   assert.deepEqual(
     [...CONFORMANCE_PROFILES],
     ["pdfa4", "pdfa4f", "pdfa4e", "pdfua2", "wtpdf1r", "wtpdf1a"],
