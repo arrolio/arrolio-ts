@@ -85,6 +85,127 @@ export interface ArrolioOptions {
   flavor: Flavor;
 }
 
+/** Output profile requested from the pure-Rust FO-XML -> PDF pipeline. */
+export type FoOutputProfile =
+  | "pdf"
+  | "pdfa4"
+  | "pdfa4f"
+  | "pdfa4e"
+  | "pdfua2"
+  | "wtpdf1r"
+  | "wtpdf1a"
+  | "pdfa2b"
+  | "pdfx4"
+  | "pdfx1a2003";
+
+/** Options for {@link renderFoPdf} and {@link renderFoPdfReport}. */
+export interface FoPdfOptions {
+  /** Base directory for relative FO image resources. */
+  baseDir?: string;
+  /** Extra font directories scanned before system defaults. */
+  fontDirs?: string[];
+  /** Explicit font family -> file path overrides. */
+  fontPaths?: Record<string, string>;
+  /** Optional page master name. */
+  pageMaster?: string;
+  /** Document metadata (title/author/lang/...). */
+  metadata?: Metadata;
+  /** Output profile (default `pdf`). */
+  profile?: FoOutputProfile;
+  /** CMYK ICC profile path for `pdfx4` / `pdfx1a2003`. */
+  iccProfilePath?: string;
+  /** PDF/X output condition identifier. */
+  outputCondition?: string;
+  /** XMP metadata date for prepress profiles. */
+  metadataDate?: string;
+  /** Also emit `arrolio.layout_stream` v1 JSON Lines in the report. */
+  emitLayoutStream?: boolean;
+}
+
+const FO_OPTION_KEYS = new Set([
+  "baseDir",
+  "fontDirs",
+  "fontPaths",
+  "pageMaster",
+  "metadata",
+  "profile",
+  "iccProfilePath",
+  "outputCondition",
+  "metadataDate",
+  "emitLayoutStream",
+]);
+
+function foOptionsJson(options: FoPdfOptions = {}): string {
+  if (typeof options !== "object" || options === null) {
+    throw new TypeError("arrolio: FO options must be an object");
+  }
+  for (const key of Object.keys(options)) {
+    if (!FO_OPTION_KEYS.has(key)) {
+      throw new TypeError(`arrolio: unknown FO option '${key}'`);
+    }
+  }
+  const wire: Record<string, unknown> = {};
+  if (options.baseDir !== undefined) {
+    wire.base_dir = requireString(options.baseDir, "options.baseDir");
+  }
+  if (options.fontDirs !== undefined) {
+    if (!Array.isArray(options.fontDirs)) {
+      throw new TypeError("arrolio: options.fontDirs must be an array");
+    }
+    wire.font_dirs = options.fontDirs.map((directory, index) =>
+      requireString(directory, `options.fontDirs[${index}]`)
+    );
+  }
+  if (options.fontPaths !== undefined) {
+    if (typeof options.fontPaths !== "object" || options.fontPaths === null) {
+      throw new TypeError("arrolio: options.fontPaths must be an object");
+    }
+    wire.font_paths = Object.fromEntries(
+      Object.entries(options.fontPaths).map(([name, path]) => [
+        name,
+        requireString(path, `options.fontPaths.${name}`),
+      ]),
+    );
+  }
+  if (options.pageMaster !== undefined) {
+    wire.page_master = requireString(options.pageMaster, "options.pageMaster");
+  }
+  if (options.metadata !== undefined) {
+    if (typeof options.metadata !== "object" || options.metadata === null) {
+      throw new TypeError("arrolio: options.metadata must be an object");
+    }
+    wire.metadata = options.metadata;
+  }
+  if (options.profile !== undefined) {
+    wire.profile = requireString(options.profile, "options.profile");
+  }
+  if (options.iccProfilePath !== undefined) {
+    wire.icc_profile_path = requireString(
+      options.iccProfilePath,
+      "options.iccProfilePath",
+    );
+  }
+  if (options.outputCondition !== undefined) {
+    wire.output_condition = requireString(
+      options.outputCondition,
+      "options.outputCondition",
+    );
+  }
+  if (options.metadataDate !== undefined) {
+    wire.metadata_date = requireString(
+      options.metadataDate,
+      "options.metadataDate",
+    );
+  }
+  if (options.emitLayoutStream !== undefined) {
+    if (typeof options.emitLayoutStream !== "boolean") {
+      throw new TypeError("arrolio: options.emitLayoutStream must be a boolean");
+    }
+    wire.emit_layout_stream = options.emitLayoutStream;
+  }
+  return JSON.stringify(wire);
+}
+
 /** Raised when the wasm bytes do not match the expected SHA-256 digest. */
 export class ArrolioChecksumError extends Error {
   constructor(actual: string, expected: string) {
@@ -325,6 +446,44 @@ export function layoutStreamPdf(
 ): Uint8Array {
   const payload = optionsJson(options);
   return invoke(() => wasm.layout_stream_pdf(eventsJsonl, "", payload));
+}
+
+/** Renders XSL-FO 1.1 XML directly to PDF bytes in pure Rust (no JVM). */
+export function renderFoPdf(
+  foXml: string,
+  options: FoPdfOptions = {},
+): Uint8Array {
+  const payload = foOptionsJson(options);
+  return invoke(() => wasm.render_fo_pdf(foXml, payload));
+}
+
+/** Renders XSL-FO 1.1 XML and returns the canonical JSON report. */
+export function renderFoPdfReport(
+  foXml: string,
+  options: FoPdfOptions = {},
+): string {
+  const payload = foOptionsJson(options);
+  return invoke(() => wasm.render_fo_pdf_report(foXml, payload));
+}
+
+/** Parses an IDML package into canonical frame document JSON. */
+export function idmlFrameJson(bytes: Uint8Array): string {
+  return invoke(() => wasm.idml_frame_json(bytes));
+}
+
+/** Exports canonical frame document JSON as deterministic IDML bytes. */
+export function idmlFrameExport(frameJson: string): Uint8Array {
+  return invoke(() => wasm.idml_frame_export(frameJson));
+}
+
+/** Renders an IDML package through the frame layout pipeline to PDF. */
+export function idmlFramePdf(bytes: Uint8Array): Uint8Array {
+  return invoke(() => wasm.idml_frame_pdf(bytes));
+}
+
+/** Round-trips frame document JSON through IDML and returns canonical JSON. */
+export function idmlFrameRoundtrip(frameJson: string): string {
+  return invoke(() => wasm.idml_frame_roundtrip(frameJson));
 }
 
 /** SVG preview documents, one string per page. */
