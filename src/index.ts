@@ -309,6 +309,24 @@ export function renderPdf(
   return invoke(() => wasm.render_pdf(xml, "", payload));
 }
 
+/** Runs an `arrolio.layout_stream` v1 session from JSON Lines events; returns canonical PageEvent JSON Lines. */
+export function layoutStreamEvents(
+  eventsJsonl: string,
+  options: ArrolioOptions,
+): string {
+  const payload = optionsJson(options);
+  return invoke(() => wasm.layout_stream_events(eventsJsonl, "", payload));
+}
+
+/** Runs an `arrolio.layout_stream` v1 session and returns the finalized PDF bytes. */
+export function layoutStreamPdf(
+  eventsJsonl: string,
+  options: ArrolioOptions,
+): Uint8Array {
+  const payload = optionsJson(options);
+  return invoke(() => wasm.layout_stream_pdf(eventsJsonl, "", payload));
+}
+
 /** SVG preview documents, one string per page. */
 export function renderSvgPages(
   xml: string,
