@@ -54,7 +54,7 @@ jobs:
         run: embuilder build libc
 
       - name: Fetch the pinned libleptris source
-        run: git clone --depth 1 --branch v1.9.470 https://github.com/leptris/leptris engine/.leptris-engine-wasm
+        run: git clone --depth 1 --branch v1.10.38 https://github.com/leptris/leptris engine/.leptris-engine-wasm
 
       - name: Install wasm-pack
         uses: taiki-e/install-action@v2
