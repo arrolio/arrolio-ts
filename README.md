@@ -125,4 +125,24 @@ Exports: `initArrolio`, `sha256Hex`,
 entry behind the batch calls; `arrolio/wasm` exposes the raw wasm-pack
 bindings.
 
+## Wave-2 pipelines
+
+`arrolio` also exposes the wave-2 pure-Rust document pipelines that run
+inside the same wasm module:
+
+- `renderFoPdf(foXml, options)` / `renderFoPdfReport(foXml, options)` render
+  XSL-FO 1.1 XML directly to PDF (with `metadata`, `profile`,
+  `emitLayoutStream`, etc.);
+- `xsltTransform(xml, stylesheet, params)` runs an XSLT 1.0 stylesheet with
+  top-level string `params` and the Metanorma/Xalan Java helper shim
+  (`java:replaceAll`, `java:toUpperCase`, Variables state, ImageIO/Base64
+  helpers), returning XSL-FO XML;
+- `renderXsltPdf(xml, stylesheet, options)` /
+  `renderXsltPdfReport(xml, stylesheet, options)` chain the transform into
+  the FO -> PDF pipeline (`options` accepts `params` plus the same options as
+  `renderFoPdf`);
+- `idmlFrameJson`, `idmlFrameExport`, `idmlFramePdf`,
+  `idmlFrameRoundtrip` map IDML packages to/from the frame document model
+  and render through frame layout.
+
 License: BSD-2-Clause.

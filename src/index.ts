@@ -206,6 +206,26 @@ function foOptionsJson(options: FoPdfOptions = {}): string {
   return JSON.stringify(wire);
 }
 
+/** Top-level `xsl:param` overrides for {@link xsltTransform}. */
+export type XsltParams = Record<string, string>;
+
+/** Options for {@link renderXsltPdf} and {@link renderXsltPdfReport}. */
+export interface XsltPdfOptions extends FoPdfOptions {
+  /** Top-level `xsl:param` overrides for the transform. */
+  params?: XsltParams;
+}
+
+function xsltParamsJson(params: XsltParams = {}): string {
+  if (typeof params !== "object" || params === null || Array.isArray(params)) {
+    throw new TypeError("arrolio: params must be an object");
+  }
+  const wire: Record<string, string> = {};
+  for (const [name, value] of Object.entries(params)) {
+    wire[name] = requireString(value, `params.${name}`);
+  }
+  return JSON.stringify(wire);
+}
+
 /** Raised when the wasm bytes do not match the expected SHA-256 digest. */
 export class ArrolioChecksumError extends Error {
   constructor(actual: string, expected: string) {
@@ -464,6 +484,42 @@ export function renderFoPdfReport(
 ): string {
   const payload = foOptionsJson(options);
   return invoke(() => wasm.render_fo_pdf_report(foXml, payload));
+}
+
+/** Transforms XML with an XSLT 1.0 stylesheet and returns the XSL-FO output. */
+export function xsltTransform(
+  xml: string,
+  stylesheet: string,
+  params: XsltParams = {},
+): string {
+  const payload = xsltParamsJson(params);
+  return invoke(() => wasm.xslt_transform(xml, stylesheet, payload));
+}
+
+/** Transforms XML through XSLT -> XSL-FO -> PDF and returns PDF bytes. */
+export function renderXsltPdf(
+  xml: string,
+  stylesheet: string,
+  options: XsltPdfOptions = {},
+): Uint8Array {
+  const { params, ...foOptions } = options;
+  const payload = foOptionsJson(foOptions as FoPdfOptions);
+  return invoke(() =>
+    wasm.render_xslt_pdf(xml, stylesheet, xsltParamsJson(params), payload)
+  );
+}
+
+/** Transforms XML through XSLT -> XSL-FO -> PDF and returns the canonical JSON report. */
+export function renderXsltPdfReport(
+  xml: string,
+  stylesheet: string,
+  options: XsltPdfOptions = {},
+): string {
+  const { params, ...foOptions } = options;
+  const payload = foOptionsJson(foOptions as FoPdfOptions);
+  return invoke(() =>
+    wasm.render_xslt_pdf_report(xml, stylesheet, xsltParamsJson(params), payload)
+  );
 }
 
 /** Parses an IDML package into canonical frame document JSON. */
